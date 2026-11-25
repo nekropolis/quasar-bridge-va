@@ -64,7 +64,7 @@ type nativeRequest struct {
 	audioDone                       chan struct{} // закрывается, когда колонка закончила отдавать аудио
 	afterAnswer                     bool
 	streaming                       bool
-	listenOnStreamStart             bool
+	listenScheduled                 bool // First envelope's ShouldListen; read after the progress pump joins.
 	partial                         uint32
 	responseID                      string
 	final                           bool
@@ -863,14 +863,13 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				if strings.TrimSpace(text) != "" {
 					n.repromptUsed = false
 				}
-				p.listenOnStreamStart = decision.Source == "dialogue_retry"
 				n.mu.Unlock()
 				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "source", decision.Source)
 				stop := func() {}
 				// t503: no Alice filler inside a local-voice answer — its TTS raced the
 				// MP3 start and cut eugene's first words.
 				if decision.Route != "yandex" && n.ProgressAfter > 0 && !n.LocalVoice.Applies(decision.Rule) {
-					stop = n.progress(p)
+					stop = n.progress(p, decision.Route == "llm")
 				}
 				rctx := p.ctx
 				if !p.wakeAt.IsZero() {
