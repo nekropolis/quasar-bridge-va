@@ -246,7 +246,8 @@ func (n *Native) cloudFallbackUnlock(p *nativeRequest, reason string) {
 		defer n.vaLocalBusy.Add(-1)
 		stop := func() {}
 		if filler != "" {
-			stop = n.progressAfter(p, 0, true)
+			p.listenOnStreamStart = true
+			stop = n.progressAfter(p, 0)
 		}
 		result, err := resolver.Fallback(p.ctx, query)
 		stop()
