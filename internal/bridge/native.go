@@ -177,6 +177,7 @@ type Native struct {
 	vaLocalBusy atomic.Int32
 	vaPlayUntil atomic.Int64
 	vaUpLost    atomic.Bool
+	routeNote   sync.Map // t568: request id -> route, lock-free for the listen log
 }
 
 func NewNative(ctx context.Context, up, down Sender, resolver Resolver) *Native {
@@ -908,6 +909,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				}
 				n.mu.Unlock()
 				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "source", decision.Source)
+				n.noteRoute(p.id, decision.Route)
 				stop := func() {}
 				// t503: no Alice filler inside a local-voice answer — its TTS raced the
 				// MP3 start and cut eugene's first words.
@@ -947,6 +949,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				return
 			}
 			p.local, p.silent, p.route = true, true, "silent"
+			n.noteRoute(p.id, "silent")
 			n.mu.Unlock()
 			slog.Info("native_route", "request", requestTag(p.id), "route", "silent", "reason", "core_silent")
 			if p.gated && !p.streaming {
@@ -990,6 +993,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 			n.OnRoute(p.id, result.Route)
 		}
 		p.route = result.Route
+		n.noteRoute(p.id, result.Route)
 		p.outputPending = false
 		if result.Route == "yandex" {
 			if p.streaming {

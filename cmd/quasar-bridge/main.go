@@ -158,7 +158,7 @@ func main() {
 	subscriptions := new(bridge.SubscriptionMonitor)
 	spotter := new(bridge.SpotterLog) // t512: log-only multiactivation verdicts
 	go spotter.Run(ctx.Done())
-	proxy := &bridge.Proxy{Subscriptions: subscriptions, Upstream: cfg.Upstream, Observer: func(direction string, kind websocket.MessageType, data []byte) {
+	proxy := &bridge.Proxy{Subscriptions: subscriptions, Upstream: cfg.Upstream, ListenLog: bridge.NewListenLog(strings.TrimPrefix(cfg.LLMModel, "station-")), Observer: func(direction string, kind websocket.MessageType, data []byte) {
 		d := wire.ClientToServer
 		var count int64
 		if direction == "server" {

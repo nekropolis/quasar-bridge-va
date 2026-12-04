@@ -18,6 +18,7 @@ type Proxy struct {
 	Upstream      string
 	Observer      func(direction string, kind websocket.MessageType, data []byte)
 	NewSession    func(context.Context, Sender, Sender) Session
+	ListenLog     *ListenLog // t568: log of listening-related frames written to the speaker
 }
 
 type Sender func(context.Context, websocket.MessageType, []byte) error
@@ -86,10 +87,24 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
+	var native *Native
+	if p.ListenLog != nil {
+		inner := downSend
+		downSend = func(ctx context.Context, k websocket.MessageType, data []byte) error {
+			err := inner(ctx, k, data)
+			if err == nil && k == websocket.MessageBinary {
+				p.ListenLog.Frame(native, data)
+			}
+			return err
+		}
+	}
 	if p.NewSession != nil {
 		session = p.NewSession(ctx, up.Write, downSend)
-		if n, ok := session.(*Native); ok && trace != nil {
-			n.OnRoute = trace.route
+		if n, ok := session.(*Native); ok {
+			native = n
+			if trace != nil {
+				n.OnRoute = trace.route
+			}
 		}
 	}
 	if p.Subscriptions != nil {

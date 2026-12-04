@@ -100,6 +100,7 @@ func (n *Native) vaSpotterSilence(p *nativeRequest) bool {
 	}
 	verdict := p.spotter
 	p.local, p.silent, p.route = true, true, "silent"
+	n.noteRoute(p.id, "silent")
 	n.mu.Unlock()
 	n.discardSound(p)
 	slog.Info("native_route", "request", requestTag(p.id), "route", "silent", "reason", "multiactivation", "verdict", verdict)

@@ -402,6 +402,7 @@ func (n *Native) vaSilentClose(p *nativeRequest, heard string) {
 	n.mu.Lock()
 	p.silent = true
 	p.route = "silent"
+	n.noteRoute(p.id, "silent")
 	n.localFollowRule = ""
 	if n.localListen != nil {
 		n.localListen.Stop()

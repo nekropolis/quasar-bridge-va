@@ -158,6 +158,7 @@ func (n *Native) closeFollowUp(p *nativeRequest, text string) bool {
 		n.repromptUsed = true
 		p.local = true
 		p.route = "reprompt"
+		n.noteRoute(p.id, "reprompt")
 		p.ttsID = newID()
 		n.tts[p.ttsID] = p
 		prompt := n.Reprompt.Text
@@ -178,6 +179,7 @@ func (n *Native) closeFollowUp(p *nativeRequest, text string) bool {
 	p.local = true
 	p.silent = true
 	p.route = "silent"
+	n.noteRoute(p.id, "silent")
 	n.mu.Unlock()
 	slog.Info("native_route", "request", requestTag(p.id), "route", "silent", "reason", reason, "matched", matched, "partials", partials, "partial_text", partialText)
 	ev := map[string]any{"event": "followup", "result": "silent", "reason": reason, "matched": matched, "partials": partials, "partial_text": partialText}
