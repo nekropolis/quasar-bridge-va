@@ -51,6 +51,23 @@ func (n *Native) holdCloud(f wire.Frame, kind websocket.MessageType, data []byte
 			return false, nil
 		}
 		switch f.Kind() {
+		case "EventException":
+			if p == nil {
+				if id := event.GetHeader().GetRefMessageId(); id != "" {
+					for _, candidate := range n.requests {
+						if candidate.continuationID == id {
+							p = candidate
+							break
+						}
+					}
+				}
+			}
+			if p == nil || !p.gated || !p.recognized {
+				return false, nil
+			}
+			if p.local || p.canceled {
+				return true, nil
+			}
 		case "AliceResponse", "DeferredAliceResponse", "TtsSpeak":
 		default:
 			return false, nil
