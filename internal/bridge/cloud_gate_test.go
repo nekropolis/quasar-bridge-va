@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/skrashevich/quasar-bridge/internal/wire"
 	common "github.com/skrashevich/quasar-go-genproto/proto/alice/megamind/protos/common"
 	directive "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/directives"
 	request "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"

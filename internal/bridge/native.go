@@ -84,6 +84,7 @@ type nativeRequest struct {
 	ctx                             context.Context
 	cancel                          context.CancelFunc
 	started, canceled, local, cloud bool
+	stopSpotterCancel               context.CancelFunc
 	outputPending                   bool
 	cloudFrames                     []cloudFrame
 	cloudBufBytes                   int
@@ -144,6 +145,7 @@ type Native struct {
 	OnRoute          func(id, route string)
 	GateText         bool
 	ShouldListen     bool
+	StopSpotter      string
 	DecisionDelay    time.Duration
 	ProgressAfter    time.Duration
 	ProgressInterval time.Duration
@@ -252,7 +254,15 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 			n.lastAnswer = time.Now()
 		}
 		n.mu.Unlock()
-		slog.Info("native_playback_status", "request", requestTag(stat.GetRequestMessageId()), "error_class", kind, "playback_reported", reported(timestamps.GetOnSoundPlayerBeginTime()) || reported(timestamps.GetOnPlayerBegin()), "finished_reported", reported(timestamps.GetOnSoundPlayerEndTime()) || reported(timestamps.GetOnPlayerEnd()))
+		finished := reported(timestamps.GetOnSoundPlayerEndTime()) || reported(timestamps.GetOnPlayerEnd())
+		if finished || kind != "none" {
+			n.mu.Lock()
+			if p, _ := n.findLocked(&header.TEventHeader{RefMessageId: stat.GetRequestMessageId()}); p != nil && p.stopSpotterCancel != nil {
+				p.stopSpotterCancel()
+			}
+			n.mu.Unlock()
+		}
+		slog.Info("native_playback_status", "request", requestTag(stat.GetRequestMessageId()), "error_class", kind, "playback_reported", reported(timestamps.GetOnSoundPlayerBeginTime()) || reported(timestamps.GetOnPlayerBegin()), "finished_reported", finished)
 	}
 	if e.GetMatchedUser() != nil {
 		n.mu.Lock()
@@ -393,6 +403,9 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 			}
 		}
 		n.requests[id] = p
+		if previous := n.listenTurn; previous != nil && previous.stopSpotterCancel != nil {
+			previous.stopSpotterCancel()
+		}
 		n.disarmListenLocked()
 		n.listenTurn = p
 		n.mu.Unlock()
@@ -689,6 +702,9 @@ func (n *Native) server(ctx context.Context, k websocket.MessageType, data []byt
 			n.abortListenLocked(p)
 			n.takeCloudLocked(p, true)
 		}
+		ref := e.GetHeader().GetSubRequestRef()
+		progress := p.progressTTS != "" && (e.GetHeader().GetRefMessageId() == p.progressTTS ||
+			ref.GetMessageId() == p.progressTTS || ref.GetRequestId() == p.progressTTS)
 		e.Header.RefMessageId = p.id
 		if ref := e.Header.SubRequestRef; ref != nil {
 			ref.MessageId = p.id
@@ -696,6 +712,9 @@ func (n *Native) server(ctx context.Context, k websocket.MessageType, data []byt
 		}
 		if e.GetTtsSpeak() != nil {
 			n.streams[uint32(e.Header.GetStreamId())] = p
+			if p.route == "llm" && !progress {
+				n.startStopSpotterLocked(p)
+			}
 			if p.streaming || p.markedTTS {
 				if e.GetTtsSpeak().GetFormat() != "audio/opus" {
 					p.cancel()
@@ -935,7 +954,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				stop := func() {}
 				// t503: no Alice filler inside a local-voice answer — its TTS raced the
 				// MP3 start and cut eugene's first words.
-				if decision.Route != "yandex" && n.ProgressAfter > 0 && !n.LocalVoice.Applies(decision.Rule) {
+				if decision.Route != "yandex" && decision.Route != "dialogue_stop" && n.ProgressAfter > 0 && !n.LocalVoice.Applies(decision.Rule) {
 					p.listenOnStreamStart = true
 					stop = n.progress(p)
 				}
@@ -1083,6 +1102,9 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 		n.mu.Unlock()
 		n.serverMu.Unlock()
 		slog.Info("native_route", "request", requestTag(p.id), "route", result.Route)
+		if result.Route == "dialogue_stop" {
+			n.cancelEarlierLocalRequests(p)
+		}
 		if p.gated && !p.streaming {
 			if err := n.sendCancel(p.ctx, p.id); err != nil {
 				return
@@ -1122,7 +1144,7 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 		requestID = p.id
 	}
 	answer := &response.TAliceResponseProto{Header: &response.TAliceResponseProto_THeader{RequestId: new(requestID), ResponseId: new(newID()), DialogId: new(p.request.GetHeader().GetDialogId()), SequenceNumber: new(p.request.GetHeader().GetSequenceNumber())}, VoiceResponse: &response.TAliceResponseProto_TVoiceResponse{OutputSpeech: &response.TAliceResponseProto_TVoiceResponse_TOutputSpeech{Text: new(voice)}, HasVoiceResponse: true}, Response: &response.TAliceResponseProto_TResponse{Cards: []*response.TAliceResponseProto_TResponse_TCard{{Type: "simple_text", Text: new(text), CardId: new(newID())}}}}
-	silentPlayback := n.hasSilentPlayback(p) || p.silent || silentHome
+	silentPlayback := n.hasSilentPlayback(p) || p.silent || silentHome || result.Route == "dialogue_stop"
 	answer.VoiceResponse.ShouldListen = n.ShouldListen && !silentPlayback && reply.ListeningAllowed(p.ctx)
 	if answer.VoiceResponse.ShouldListen {
 		n.mu.Lock()
@@ -1150,7 +1172,7 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 	}
 	n.captureDelivered(p, text, true, silentPlayback || len(answer.Response.Directives) > 0, true)
 	if silentPlayback {
-		if silentHome {
+		if silentHome || result.Route == "dialogue_stop" {
 			reply.Delivered(p.ctx)
 		}
 		return nil
