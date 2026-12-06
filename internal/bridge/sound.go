@@ -48,6 +48,10 @@ func (n *Native) discardSound(p *nativeRequest) {
 	defer n.mu.Unlock()
 	p.soundDirective = nil
 	p.soundSealed = true
+	if p.vaOpus != nil { // t584: a started answer stream is not played
+		p.vaOpus.Close()
+		p.vaOpus = nil
+	}
 }
 
 func (n *Native) takeSound(p *nativeRequest) []*directives.TDirective {

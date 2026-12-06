@@ -58,6 +58,10 @@ type LocalVoice struct {
 	Stream func(ctx context.Context, pcm []byte) (string, error) `json:"-"`
 	// Opus synthesizes mono Ogg/Opus. Set by main from OpusEndpoint.
 	Opus func(ctx context.Context, text string) ([]byte, error) `json:"-"`
+	// OpusStream (t584) starts streamed Ogg/Opus of an answer and returns once the
+	// first sound arrived within first. Set by main from OpusEndpoint unless
+	// QB_LOCAL_OPUS_STREAM=0; nil keeps the audio_play MP3 path.
+	OpusStream func(ctx context.Context, text string, first time.Duration) (VoiceStream, error) `json:"-"`
 }
 
 // SynthResult is the playable answer and its length.
@@ -189,6 +193,14 @@ func (n *Native) speakLocal(p *nativeRequest, rule, answer string) {
 	ctx, cancel := context.WithTimeout(p.ctx, timeout)
 	defer cancel()
 	started := time.Now()
+	// t584: the answer streams into the speech stream as the core synthesizes it;
+	// the timeout counts to the first sound. Without a stream — the old MP3 path
+	// within what is left of the same timeout.
+	if n.LocalVoice.OpusStream != nil {
+		if n.vaStreamLocal(p, rule, text, timeout, started) {
+			return
+		}
+	}
 	res, err := n.LocalVoice.Synth(ctx, text)
 	if err == nil {
 		err = n.queueSound(p.ctx, p, soundURLRequest(res.URL))

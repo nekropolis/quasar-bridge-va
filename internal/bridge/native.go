@@ -56,6 +56,8 @@ type FallbackResolver interface {
 type nativeRequest struct {
 	localFollowRule                 string // follow-up opened after a local-voice answer (patch 0003)
 	vaLocalStream                   bool   // t538: our Opus stream — never ShouldListen, the mic opens via listen_url
+	vaOpus                          VoiceStream
+	vaOpusRule                      string // t584: started answer stream and its rule, played by reply
 	vaForce                         bool   // t538: QUASAR_ASR_FORCE_FALLBACK — local answer after Yandex end of speech
 	spotter                         string // t515: cloud SpotterValidation verdict (ok/canceled/rejected)
 	audioInput                      []byte
@@ -1135,6 +1137,9 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 	silentHome := result.Route == "home" && strings.TrimSpace(speech) == ""
 	if silentHome {
 		reply.SuppressListening(p.ctx)
+	}
+	if n.vaTakeOpus(p) {
+		return n.vaReplyOpusStream(p, result)
 	}
 	if p.streaming {
 		return n.finishDeferred(p, text, voice, speech, silentHome)

@@ -402,9 +402,13 @@ func main() {
 			}
 			if lv.OpusEndpoint != "" { // t537: голос eugene потоком речи при сбое облака
 				lv.Opus = bridge.HTTPOpus(lv.OpusEndpoint, os.Getenv("QUASAR_LLM_API_KEY"), time.Duration(lv.TimeoutMS)*time.Millisecond)
+				// t584: ответы локального голоса — потоком речи по мере синтеза; QB_LOCAL_OPUS_STREAM=0 — старый audio_play
+				if os.Getenv("QB_LOCAL_OPUS_STREAM") != "0" {
+					lv.OpusStream = bridge.HTTPOpusStream(lv.OpusEndpoint, os.Getenv("QUASAR_LLM_API_KEY"))
+				}
 			}
 			localVoice = &lv
-			slog.Info("local_voice", "enabled", true, "rules", len(lv.Rules))
+			slog.Info("local_voice", "enabled", true, "rules", len(lv.Rules), "opus_stream", lv.OpusStream != nil)
 		}
 		proxy.NewSession = func(ctx context.Context, up, down bridge.Sender) bridge.Session {
 			n := bridge.NewNative(ctx, up, down, engine)
